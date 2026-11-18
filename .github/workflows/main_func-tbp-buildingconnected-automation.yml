@@ -29,13 +29,19 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Create and start virtual environment
-        run: |
-          python -m venv venv
-          source venv/bin/activate
-
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install --upgrade pip
+          pip install \
+            --target="${{ env.AZURE_FUNCTIONAPP_PACKAGE_PATH }}/.python_packages/lib/site-packages" \
+            -r requirements.txt
+
+      - name: Verify deployment dependencies
+        run: |
+          test -d .python_packages/lib/site-packages/azure/identity
+          test -d .python_packages/lib/site-packages/azure/keyvault
+          test -d .python_packages/lib/site-packages/requests
+          echo "Deployment dependencies verified."
 
       # Optional: Add step to run tests here
 
