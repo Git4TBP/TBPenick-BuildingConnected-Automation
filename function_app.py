@@ -1,9 +1,11 @@
 import json
 import logging
+import requests
 
 import azure.functions as func
 
 from buildingconnected.client import BuildingConnectedClient
+from bid_sync.service import BidAttachmentService
 
 
 app = func.FunctionApp(http_auth_level=func.AuthLevel.FUNCTION)
@@ -59,6 +61,101 @@ def buildingconnected_status(req: func.HttpRequest) -> func.HttpResponse:
                 {
                     "status": "unavailable",
                     "buildingConnected": "unreachable",
+                }
+            ),
+            status_code=503,
+            mimetype="application/json",
+        )
+
+@app.route(
+    route=(
+        "projects/{projectId}/bids/{bidId}/"
+        "attachments/{attachmentId}/preview"
+    ),
+    methods=["POST"],
+)
+def preview_bid_attachment(
+    req: func.HttpRequest,
+) -> func.HttpResponse:
+    """
+    Retrieve and validate one BuildingConnected bid attachment.
+
+    This endpoint performs no Power Automate or file-system write.
+    """
+    project_id = req.route_params.get("projectId", "")
+    bid_id = req.route_params.get("bidId", "")
+    attachment_id = req.route_params.get(
+        "attachmentId",
+        "",
+    )
+
+    try:
+        service = BidAttachmentService()
+
+        preview = service.preview_attachment(
+            project_id=project_id,
+            bid_id=bid_id,
+            attachment_id=attachment_id,
+        )
+
+        return func.HttpResponse(
+            body=json.dumps(preview.to_dict()),
+            status_code=200,
+            mimetype="application/json",
+        )
+
+    except (KeyError, ValueError) as exc:
+        logging.warning(
+            "Bid attachment preview rejected: %s",
+            exc,
+        )
+
+        return func.HttpResponse(
+            body=json.dumps(
+                {
+                    "status": "rejected",
+                    "message": str(exc),
+                }
+            ),
+            status_code=400,
+            mimetype="application/json",
+        )
+
+    except requests.HTTPError as exc:
+        status_code = exc.response.status_code
+
+        logging.exception(
+            "BuildingConnected attachment request failed "
+            "with status %s.",
+            status_code,
+        )
+
+        return func.HttpResponse(
+            body=json.dumps(
+                {
+                    "status": "unavailable",
+                    "message": (
+                        "BuildingConnected rejected an upstream "
+                        "request."
+                    ),
+                }
+            ),
+            status_code=502,
+            mimetype="application/json",
+        )
+
+    except Exception:
+        logging.exception(
+            "Unexpected bid attachment preview failure."
+        )
+
+        return func.HttpResponse(
+            body=json.dumps(
+                {
+                    "status": "unavailable",
+                    "message": (
+                        "The attachment could not be prepared."
+                    ),
                 }
             ),
             status_code=503,
