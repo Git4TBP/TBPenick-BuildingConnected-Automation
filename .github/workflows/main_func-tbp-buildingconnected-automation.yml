@@ -29,21 +29,13 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Install dependencies
-        run: |
-          pip install --upgrade pip
-          pip install \
-            --target="${{ env.AZURE_FUNCTIONAPP_PACKAGE_PATH }}/.python_packages/lib/site-packages" \
-            -r requirements.txt
-
-      - name: Verify deployment dependencies
-        run: |
-          test -d .python_packages/lib/site-packages/azure/identity
-          test -d .python_packages/lib/site-packages/azure/keyvault
-          test -d .python_packages/lib/site-packages/requests
-          echo "Deployment dependencies verified."
-
       # Optional: Add step to run tests here
+
+      - name: Validate Python syntax
+        run: |
+          python -m py_compile function_app.py
+          python -m py_compile buildingconnected/auth.py
+          python -m py_compile buildingconnected/client.py
 
       - name: Zip artifact for deployment
         run: zip release.zip ./* -r
@@ -52,9 +44,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: python-app
-          path: |
-            release.zip
-            !venv/
+          path: release.zip
 
   deploy:
     runs-on: ubuntu-latest
@@ -86,6 +76,5 @@ jobs:
         id: deploy-to-function
         with:
           app-name: 'func-tbp-buildingconnected-automation'
-          slot-name: 'Production'
           package: ${{ env.AZURE_FUNCTIONAPP_PACKAGE_PATH }}
-          
+          remote-build: true
