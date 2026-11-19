@@ -6,6 +6,7 @@ import azure.functions as func
 
 from buildingconnected.client import BuildingConnectedClient
 from bid_sync.service import BidAttachmentService
+from integrations.power_automate import PowerAutomateClient
 
 
 app = func.FunctionApp(http_auth_level=func.AuthLevel.FUNCTION)
@@ -155,6 +156,128 @@ def preview_bid_attachment(
                     "status": "unavailable",
                     "message": (
                         "The attachment could not be prepared."
+                    ),
+                }
+            ),
+            status_code=503,
+            mimetype="application/json",
+        )
+
+@app.route(
+    route=(
+        "projects/{projectId}/bids/{bidId}/"
+        "attachments/{attachmentId}/write"
+    ),
+    methods=["POST"],
+)
+def write_bid_attachment(
+    req: func.HttpRequest,
+) -> func.HttpResponse:
+    """
+    Retrieve one validated BuildingConnected attachment and write it
+    through the authenticated Power Automate workflow.
+    """
+    project_id = req.route_params.get("projectId", "")
+    bid_id = req.route_params.get("bidId", "")
+    attachment_id = req.route_params.get(
+        "attachmentId",
+        "",
+    )
+
+    try:
+        service = BidAttachmentService()
+
+        prepared = service.prepare_attachment(
+            project_id=project_id,
+            bid_id=bid_id,
+            attachment_id=attachment_id,
+        )
+
+        power_automate = PowerAutomateClient()
+
+        result = power_automate.write_file(
+            prepared.to_power_automate_payload()
+        )
+
+        return func.HttpResponse(
+            body=json.dumps(
+                {
+                    "status": result.get(
+                        "status",
+                        "written",
+                    ),
+                    "projectId": prepared.project_id,
+                    "bidId": prepared.bid_id,
+                    "attachmentId": (
+                        prepared.attachment_id
+                    ),
+                    "revision": prepared.revision,
+                    "relativeDirectory": (
+                        prepared.relative_directory
+                    ),
+                    "fileName": prepared.file_name,
+                    "sizeBytes": prepared.size_bytes,
+                }
+            ),
+            status_code=200,
+            mimetype="application/json",
+        )
+
+    except (KeyError, ValueError) as exc:
+        logging.warning(
+            "Bid attachment write rejected: %s",
+            exc,
+        )
+
+        return func.HttpResponse(
+            body=json.dumps(
+                {
+                    "status": "rejected",
+                    "message": str(exc),
+                }
+            ),
+            status_code=400,
+            mimetype="application/json",
+        )
+
+    except requests.HTTPError as exc:
+        upstream_status = (
+            exc.response.status_code
+            if exc.response is not None
+            else None
+        )
+
+        logging.exception(
+            "Bid attachment write failed. "
+            "Upstream status: %s",
+            upstream_status,
+        )
+
+        return func.HttpResponse(
+            body=json.dumps(
+                {
+                    "status": "unavailable",
+                    "message": (
+                        "An upstream service rejected "
+                        "the attachment write."
+                    ),
+                }
+            ),
+            status_code=502,
+            mimetype="application/json",
+        )
+
+    except Exception:
+        logging.exception(
+            "Unexpected bid attachment write failure."
+        )
+
+        return func.HttpResponse(
+            body=json.dumps(
+                {
+                    "status": "unavailable",
+                    "message": (
+                        "The attachment could not be written."
                     ),
                 }
             ),

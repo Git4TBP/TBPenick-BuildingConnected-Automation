@@ -1,3 +1,4 @@
+import base64
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Any
@@ -6,6 +7,48 @@ from bid_sync.mappings import get_project_mapping
 from bid_sync.paths import build_bid_destination
 from buildingconnected.client import BuildingConnectedClient
 
+@dataclass(frozen=True)
+class PreparedAttachment:
+    """Validated BuildingConnected attachment ready for handoff."""
+
+    project_id: str
+    bid_id: str
+    attachment_id: str
+    revision: int
+    bid_package: str
+    bidder_company: str
+    original_file_name: str
+    destination: PureWindowsPath
+    content: bytes
+
+    @property
+    def size_bytes(self) -> int:
+        return len(self.content)
+
+    @property
+    def file_name(self) -> str:
+        return self.destination.name
+
+    @property
+    def relative_directory(self) -> str:
+        return str(self.destination.parent)
+
+    def to_power_automate_payload(self) -> dict[str, Any]:
+        """
+        Create the controlled Power Automate file-write payload.
+        """
+        return {
+            "projectId": self.project_id,
+            "bidId": self.bid_id,
+            "attachmentId": self.attachment_id,
+            "revision": self.revision,
+            "relativeDirectory": self.relative_directory,
+            "fileName": self.file_name,
+            "contentBase64": base64.b64encode(
+                self.content
+            ).decode("ascii"),
+            "sizeBytes": self.size_bytes,
+        }
 
 @dataclass(frozen=True)
 class AttachmentPreview:
@@ -50,7 +93,7 @@ class BidAttachmentService:
     ) -> None:
         self.client = client or BuildingConnectedClient()
 
-    def preview_attachment(
+    def prepare_attachment(
         self,
         project_id: str,
         bid_id: str,
@@ -157,7 +200,7 @@ class BidAttachmentService:
             file_name=original_file_name,
         )
 
-        return AttachmentPreview(
+        return PreparedAttachment(
             project_id=project_id,
             bid_id=bid_id,
             attachment_id=attachment_id,
@@ -166,5 +209,30 @@ class BidAttachmentService:
             bidder_company=bidder_company_name,
             original_file_name=original_file_name,
             destination=destination,
-            size_bytes=len(file_content),
+            content=file_content,
+        )
+
+    def preview_attachment(
+        self,
+        project_id: str,
+        bid_id: str,
+        attachment_id: str,
+    ) -> AttachmentPreview:
+        """Prepare an attachment and return safe preview metadata."""
+        prepared = self.prepare_attachment(
+            project_id=project_id,
+            bid_id=bid_id,
+            attachment_id=attachment_id,
+        )
+
+        return AttachmentPreview(
+            project_id=prepared.project_id,
+            bid_id=prepared.bid_id,
+            attachment_id=prepared.attachment_id,
+            revision=prepared.revision,
+            bid_package=prepared.bid_package,
+            bidder_company=prepared.bidder_company,
+            original_file_name=prepared.original_file_name,
+            destination=prepared.destination,
+            size_bytes=prepared.size_bytes,
         )
