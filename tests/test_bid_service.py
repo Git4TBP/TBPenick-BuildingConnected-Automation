@@ -102,7 +102,7 @@ def test_preview_white_horse_attachment() -> None:
         "Electrical\\"
         "White Horse Electric Inc\\"
         "WHEI_NC Block 1 - BLDG 3 "
-        "Hotel_Proposal-Rev1.pdf"
+        "Hotel_Proposal-Rev1__BC-Rev-1.pdf"
     )
 
 

@@ -5,4 +5,5 @@
 azure-functions
 azure-identity
 azure-keyvault-secrets
+azure-data-tables
 requests

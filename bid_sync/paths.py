@@ -2,6 +2,7 @@ import re
 from pathlib import PureWindowsPath
 
 from bid_sync.mappings import ProjectMapping
+from pathlib import PureWindowsPath
 
 
 AUTOMATION_ROOT = (
@@ -30,12 +31,33 @@ def sanitize_windows_name(value: str) -> str:
 
     return sanitized
 
+def add_revision_to_file_name(
+    file_name: str,
+    revision: int,
+) -> str:
+    """
+    Add the authoritative BuildingConnected revision to a filename.
+
+    This prevents a later revision from overwriting an earlier file
+    when the subcontractor reuses the same attachment filename.
+    """
+    if revision < 0:
+        raise ValueError(
+            "BuildingConnected revision cannot be negative."
+        )
+
+    safe_file_name = sanitize_windows_name(file_name)
+    path = PureWindowsPath(safe_file_name)
+
+    return f"{path.stem}__BC-Rev-{revision}{path.suffix}"
+
 
 def build_bid_destination(
     mapping: ProjectMapping,
     bid_package: str,
     bidder_company: str,
     file_name: str,
+    revision: int,
 ) -> PureWindowsPath:
     """
     Build the approved relative destination for an automated bid attachment.
@@ -44,7 +66,11 @@ def build_bid_destination(
     """
     package_folder = sanitize_windows_name(bid_package)
     company_folder = sanitize_windows_name(bidder_company)
-    safe_file_name = sanitize_windows_name(file_name)
+
+    revisioned_file_name = add_revision_to_file_name(
+        file_name=file_name,
+        revision=revision,
+    )
 
     return PureWindowsPath(
         mapping.year,
@@ -52,5 +78,5 @@ def build_bid_destination(
         *AUTOMATION_ROOT,
         package_folder,
         company_folder,
-        safe_file_name,
+        revisioned_file_name,
     )

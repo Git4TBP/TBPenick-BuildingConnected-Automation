@@ -193,18 +193,21 @@ class BidAttachmentService:
             )
         )
 
+        revision = int(bid.get("revision") or 0)
+
         destination = build_bid_destination(
             mapping=mapping,
             bid_package=package_name,
             bidder_company=bidder_company_name,
             file_name=original_file_name,
+            revision=revision,
         )
 
         return PreparedAttachment(
             project_id=project_id,
             bid_id=bid_id,
             attachment_id=attachment_id,
-            revision=int(bid.get("revision") or 0),
+            revision=revision,
             bid_package=package_name,
             bidder_company=bidder_company_name,
             original_file_name=original_file_name,

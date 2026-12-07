@@ -7,6 +7,7 @@ import azure.functions as func
 from buildingconnected.client import BuildingConnectedClient
 from bid_sync.service import BidAttachmentService
 from integrations.power_automate import PowerAutomateClient
+from bid_sync.idempotency import AttachmentSyncStore
 
 
 app = func.FunctionApp(http_auth_level=func.AuthLevel.FUNCTION)
@@ -184,7 +185,37 @@ def write_bid_attachment(
         "",
     )
 
+    sync_store = AttachmentSyncStore()
+    claim_acquired = False
+
     try:
+        claim = sync_store.try_claim(
+            project_id=project_id,
+            bid_id=bid_id,
+            attachment_id=attachment_id,
+            revision=0,
+        )
+
+        if not claim.acquired:
+            return func.HttpResponse(
+                body=json.dumps(
+                    {
+                        "status": "skipped",
+                        "reason": claim.reason,
+                        "projectId": project_id,
+                        "bidId": bid_id,
+                        "attachmentId": attachment_id,
+                        "existingStatus": (
+                            claim.existing_status
+                        ),
+                    }
+                ),
+                status_code=200,
+                mimetype="application/json",
+            )
+
+        claim_acquired = True
+
         service = BidAttachmentService()
 
         prepared = service.prepare_attachment(
@@ -197,6 +228,15 @@ def write_bid_attachment(
 
         result = power_automate.write_file(
             prepared.to_power_automate_payload()
+        )
+
+        sync_store.mark_completed(
+            project_id=prepared.project_id,
+            attachment_id=prepared.attachment_id,
+            revision=prepared.revision,
+            destination=prepared.relative_directory,
+            file_name=prepared.file_name,
+            size_bytes=prepared.size_bytes,
         )
 
         return func.HttpResponse(
@@ -224,10 +264,12 @@ def write_bid_attachment(
         )
 
     except (KeyError, ValueError) as exc:
-        logging.warning(
-            "Bid attachment write rejected: %s",
-            exc,
-        )
+        if claim_acquired:
+            sync_store.mark_failed(
+                project_id=project_id,
+                attachment_id=attachment_id,
+                error_type=type(exc).__name__,
+            )
 
         return func.HttpResponse(
             body=json.dumps(
@@ -241,6 +283,13 @@ def write_bid_attachment(
         )
 
     except requests.HTTPError as exc:
+        if claim_acquired:
+            sync_store.mark_failed(
+                project_id=project_id,
+                attachment_id=attachment_id,
+                error_type="UpstreamHttpError",
+            )
+
         upstream_status = (
             exc.response.status_code
             if exc.response is not None
@@ -267,7 +316,14 @@ def write_bid_attachment(
             mimetype="application/json",
         )
 
-    except Exception:
+    except Exception as exc:
+        if claim_acquired:
+            sync_store.mark_failed(
+                project_id=project_id,
+                attachment_id=attachment_id,
+                error_type=type(exc).__name__,
+            )
+
         logging.exception(
             "Unexpected bid attachment write failure."
         )
